@@ -1,93 +1,84 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {PublicationContent,parseContent,serializeContent,type ContentTab} from './PublicationContent';
+import {fundIds,parseContent} from './PublicationContent';
+
 const endpoint=(import.meta.env.VITE_SGF_UNIVERSE_API?.replace(/\/+$/,'')||'https://cr7-kappa.vercel.app')+'/api/universe/admin/publication';
-type Indicator={id:string;label:string;value:string;unit:string;asOf:string;source:string;published:boolean;verified:boolean};
-type Feed={version:1;revision:number;metrics:Array<Omit<Indicator,'value'>&{value:number}>;opportunities:unknown[];content?:unknown};
-type Tab=ContentTab|'metrics';
-const tabs:ReadonlyArray<[Tab,string]>=[['funds','الصناديق'],['explorer','المستكشف'],['metrics','مؤشرات المنصة'],['disclosure','الإفصاحات'],['contact','التواصل وتيليجرام'],['home','الصفحة الرئيسية']];
-const date=()=>new Date().toISOString().slice(0,10);
-const list=(f:Feed)=>f.metrics.map(m=>({...m,value:String(m.value)}));
-const numberInput=(input:string)=>input.trim().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)&15)).replace(/٫/g,'.');
-async function api(token:string, init:RequestInit={}):Promise<Feed>{
-  const r=await fetch(endpoint,{...init,cache:'no-store',headers:{Authorization:'Bearer '+token,...(init.body?{'Content-Type':'application/json'}:{})}});
-  const res=await r.json().catch(()=>null);
-  if(r.status===401)throw Error('جلسة الدخول انتهت. سجّل خروج وادخل من جديد.');
-  if(r.status===403)throw Error('الحساب ده مسجّل دخول، لكن مش ضمن الحسابات المصرّح لها بالنشر.');
-  if(r.status===409)throw Error('فيه نسخة أحدث. تعديلاتك الحالية لسه موجودة. راجع النسخة المنشورة قبل ما تعيد الحفظ.');
-  if(!r.ok||res?.success!==true)throw Error(r.status===503?'خدمة النشر غير متاحة: '+(res?.message||'راجع اتصال خادم النشر.'):res?.message||'تعذّر الاتصال بخدمة النشر.');
-  const f=res.data as Feed;
-  if(f?.version!==1||!Number.isSafeInteger(f.revision)||!Array.isArray(f.metrics)||!Array.isArray(f.opportunities))throw Error('خدمة النشر رجّعت بيانات غير صالحة.');
-  return f;
+const names={property:'الاستثمارات العقارية',gold:'الذهب والمعادن الثمينة',market:'الأسواق المالية والتداول',energy:'الطاقة والمشروعات'};
+type ID=typeof fundIds[number];
+type Fields={rate:string;minimum:string};
+type Settings={funds:Record<ID,Fields>;chat:string;channel:string};
+type Feed={version:1;revision:number;metrics:unknown[];opportunities:unknown[];content?:unknown};
+const record=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
+function read(f?:Feed):Settings {
+  const v=parseContent(f?.content,f?.opportunities);
+  return {funds:Object.fromEntries(fundIds.map(id=>[id,{rate:v.funds[id].rate,minimum:v.funds[id].minimum}])) as Record<ID,Fields>,chat:v.contact.telegramChat,channel:v.contact.telegramChannel};
 }
-export default function UniverseEditor({getToken,uid}:{getToken:()=>Promise<string|undefined>;uid:string}){
-  const [tab,setTab]=useState<Tab>('funds'), [feed,setFeed]=useState<Feed|null>(null),[metrics,setMetrics]=useState<Indicator[]>([]);
-  const [draft,setDraft]=useState(()=>parseContent(null,[])),[reload,setReload]=useState(0),[busy,setBusy]=useState(true),[dirty,setDirty]=useState(false);
-  const [status,setStatus]=useState('');
-  const get=useRef(getToken),saving=useRef(false);
+function number(value:string,max:number,label:string){
+  const s=value.trim().replace(/[٠-٩]/gu,n=>String(n.charCodeAt(0)-0x660)).replace(/٫/gu,'.');
+  if(!s)return null;
+  if(!/^\d{1,10}(\.\d{1,2})?$/.test(s)||Number(s)>max)throw Error('راجع '+label+'.');
+  return Number(s);
+}
+async function api(token:string, init:RequestInit={}):Promise<Feed> {
+  const res=await fetch(endpoint,{...init,cache:'no-store',headers:{Authorization:'Bearer '+token,...(init.body?{'Content-Type':'application/json'}:{})}});
+  const body=await res.json().catch(()=>null);
+  if(res.status===409)throw Error('فيه نسخة أحدث. حدّث الصفحة قبل ما تحفظ من جديد.');
+  if(!res.ok||body?.success!==true||body.data?.version!==1||!Number.isSafeInteger(body.data.revision))throw Error(body?.message||'تعذّر تحميل الإعدادات أو حفظها.');
+  return body.data;
+}
+export default function UniverseEditor({getToken}:{getToken:()=>Promise<string|undefined>}){
+  const [feed,setFeed]=useState<Feed|null>(null),[draft,setDraft]=useState<Settings>(()=>read()),[busy,setBusy]=useState(true);
+  const [confirmed,setConfirmed]=useState(false),[notice,setNotice]=useState(''),[reload,setReload]=useState(0);
+  const get=useRef(getToken),lock=useRef(false);
   useEffect(()=>{get.current=getToken;},[getToken]);
   useEffect(()=>{
     const controller=new AbortController();
-    (async()=>{
-      try{
-        const token=await get.current();if(!token)throw Error('سجّل الدخول بحساب الإدارة.');
-        const current=await api(token,{signal:controller.signal});
-        if(controller.signal.aborted)return;
-        setFeed(current);setDraft(parseContent(current.content,current.opportunities));setMetrics(list(current));setStatus('');
-      }catch(e){if(!controller.signal.aborted)setStatus(e instanceof Error?e.message:'تعذّر تحميل النسخة المنشورة.');}
-      finally{if(!controller.signal.aborted)setBusy(false);}
-    })();
+    (async()=>{try{
+      const token=await get.current();if(!token)throw Error('سجّل الدخول بحساب الإدارة.');
+      const result=await api(token,{signal:controller.signal});
+      if(!controller.signal.aborted){setFeed(result);setDraft(read(result));setNotice('');}
+    }catch(err){if(!controller.signal.aborted)setNotice(err instanceof Error?err.message:'تعذّر الاتصال.');}
+    finally{if(!controller.signal.aborted)setBusy(false);}})();
     return ()=>controller.abort();
   },[reload]);
-  useEffect(()=>{
-    if(!dirty)return;
-    const warn=(e:BeforeUnloadEvent)=>e.preventDefault();
-    window.addEventListener('beforeunload',warn);return ()=>window.removeEventListener('beforeunload',warn);
-  },[dirty]);
-  function editMetrics(items:Indicator[]){setMetrics(items);setDirty(true);setStatus('');}
-  function patch(id:string,p:Partial<Indicator>){editMetrics(metrics.map(m=>m.id===id?{...m,...p}:m));}
+  const baseline=read(feed??undefined);
+  const touched=fundIds.filter(id=>draft.funds[id].rate!==baseline.funds[id].rate||draft.funds[id].minimum!==baseline.funds[id].minimum);
+  const dirty=touched.length>0||draft.chat!==baseline.chat||draft.channel!==baseline.channel;
+  function edit(id:ID,key:keyof Fields,value:string){setDraft({...draft,funds:{...draft.funds,[id]:{...draft.funds[id],[key]:value}}});setConfirmed(false);}
   async function save(e:FormEvent){
-    e.preventDefault();
-    if(!feed||!dirty||busy||saving.current)return;
-    saving.current=true;setBusy(true);setStatus('');
+    e.preventDefault();if(!feed||!dirty||busy||lock.current||touched.length&&!confirmed)return;
+    lock.current=true;setBusy(true);setNotice('');
     try{
-      const items=metrics.filter(m=>m.published).map(m=>{
-        const normalized=numberInput(m.value),value=Number(normalized);
-        if(!normalized||!Number.isFinite(value)||!m.label.trim()||!m.source.trim()||!m.asOf||!m.verified)throw Error('كمّل قيمة المؤشر واسمه ومصدره وتاريخ المراجعة، وبعدها أكّد المراجعة.');
-        return {...m,value};
-      });
-      const content=serializeContent(draft);
-      const token=await get.current();if(!token)throw Error('سجّل دخولك من جديد.');
-      const saved=await api(token,{method:'PUT',body:JSON.stringify({...feed,metrics:items,content})});
-      setFeed(saved);setDraft(parseContent(saved.content,saved.opportunities));setMetrics(list(saved));setDirty(false);
-      setStatus('اتحفظ المحتوى. ظهور التعديل للزوّار ممكن ياخد حوالي دقيقة.');
-    }catch(err){setStatus(err instanceof Error?err.message:'ما تمش الحفظ.');}
-    finally{saving.current=false;setBusy(false);}
+      const content=record(feed.content),funds={...record(content.funds)},contact={...record(content.contact)};
+      for(const id of touched){
+        const rate=number(draft.funds[id].rate,100,'نسبة العائد'),minimum=number(draft.funds[id].minimum,1e9,'الحد الأدنى');
+        const publishTerms=rate!==null||minimum!==null;
+        funds[id]={...record(funds[id]),rate,minimum,publishTerms,source:publishTerms?'إدارة صناديق الخليج الذكية':'',asOf:publishTerms?new Date().toISOString().slice(0,10):''};
+      }
+      if(draft.chat!==baseline.chat){contact.telegramChat=draft.chat;if(draft.chat.trim())contact.hideChat=false;}
+      if(draft.channel!==baseline.channel)contact.telegramChannel=draft.channel;
+      const token=await get.current();if(!token)throw Error('سجّل الدخول من جديد.');
+      const result=await api(token,{method:'PUT',body:JSON.stringify({...feed,content:{...content,funds,contact}})});
+      setFeed(result);setDraft(read(result));setConfirmed(false);setNotice('تم الحفظ. تظهر التعديلات بعد تحديث الموقع.');
+    }catch(err){setNotice(err instanceof Error?err.message:'ما تم الحفظ.');}
+    finally{setBusy(false);lock.current=false;}
   }
-  return <form className="un-editor" onSubmit={save} dir="rtl">
-    <div className="un-banner"><div><small>صناديق الخليج الذكية</small><h3>مكتب نشر المحتوى</h3><p>عدّل اللي بيظهر للزوّار على الموقع. التغييرات تتنشر بعد الحفظ.</p></div></div>
-    {!feed?<div className="un-row">{busy?<p role="status">جاري تحميل المحتوى المنشور…</p>:<>
-      <p role="alert">{status}</p><p>ما اتحفظش أي تغيير. لو المشكلة في صلاحية النشر، المعرّف الخاص بحسابك الحالي:</p>
-      <code dir="ltr" style={{overflowWrap:'anywhere'}}>{uid}</code>
-      <div className="un-actions"><button type="button" onClick={()=>{setBusy(true);setReload(n=>n+1);}}>إعادة المحاولة</button></div>
-    </>}</div>:<>
-      <div className="un-tabs" aria-label="محتوى الموقع">{tabs.map(([key,label])=><button key={key} type="button" aria-pressed={tab===key} onClick={()=>setTab(key)}>{label}</button>)}</div>
-      <fieldset disabled={busy}><legend>{tabs.find(([key])=>key===tab)?.[1]}</legend>
-        {tab==='metrics'?<>
-          <p>انشر لحد أربعة مؤشرات موثّقة. لما تزيل مؤشر أو توقف عرضه، يختفي من الموقع بعد الحفظ.</p>
-          {metrics.map(m=><section className="un-row un-grid" key={m.id}>
-            <label className="un-field"><span>اسم المؤشر</span><input value={m.label} maxLength={80} onChange={e=>patch(m.id,{label:e.target.value})}/></label>
-            <label className="un-field"><span>القيمة</span><input dir="ltr" inputMode="decimal" value={m.value} onChange={e=>patch(m.id,{value:e.target.value})}/></label>
-            <label className="un-field"><span>الوحدة</span><input value={m.unit} maxLength={28} onChange={e=>patch(m.id,{unit:e.target.value})}/></label>
-            <label className="un-field"><span>المصدر العلني</span><input value={m.source} maxLength={140} onChange={e=>patch(m.id,{source:e.target.value})}/></label>
-            <label className="un-field"><span>تاريخ مراجعة المؤشر</span><input dir="ltr" type="date" max={date()} value={m.asOf} onChange={e=>patch(m.id,{asOf:e.target.value})}/></label>
-            <label className="un-check"><input type="checkbox" checked={m.verified} onChange={e=>patch(m.id,{verified:e.target.checked})}/>راجعت الرقم والمصدر</label>
-            <label className="un-check"><input type="checkbox" checked={m.published} onChange={e=>patch(m.id,{published:e.target.checked})}/>عرض المؤشر</label>
-            <div><button type="button" onClick={()=>editMetrics(metrics.filter(x=>x.id!==m.id))}>إزالة المؤشر من العرض</button></div>
-          </section>)}
-          <button type="button" disabled={metrics.length>=4} onClick={()=>editMetrics([...metrics,{id:crypto.randomUUID(),label:'',value:'',unit:'',source:'',asOf:'',published:false,verified:false}])}>إضافة مؤشر</button>
-        </>:<PublicationContent tab={tab} draft={draft} onChange={d=>{setDraft(d);setDirty(true);setStatus('');}}/>}
-        <div className="un-foot"><span>{dirty?'فيه تغييرات لسه ما اتحفظتش.':'أنت بتشوف آخر نسخة حمّلتها.'}</span><button type="submit" disabled={!dirty||busy}>{busy?'جاري الحفظ…':'حفظ ونشر التعديلات'}</button></div>
-      </fieldset>{status&&<p className="un-notice" role="status">{status}</p>}
-    </>}
+  return <form className="un-editor" dir="rtl" onSubmit={save}>
+    <div className="un-banner"><div><small>صناديق الخليج الذكية</small><h3>إعدادات الصناديق والتواصل</h3><p>عدّل النسب والحدود الدنيا للصناديق الأربعة وروابط تيليجرام.</p></div></div>
+    {feed?<fieldset disabled={busy}>
+      <legend>العائد المستهدف والحد الأدنى</legend>
+      {fundIds.map(id=><section key={id} className="un-row">
+        <h3>صندوق {names[id]}</h3><div className="un-grid">
+          <label className="un-field"><span>العائد الأسبوعي المستهدف (%)</span><input dir="ltr" inputMode="decimal" maxLength={16} value={draft.funds[id].rate} onChange={e=>edit(id,'rate',e.target.value)}/></label>
+          <label className="un-field"><span>الحد الأدنى (دولار أمريكي)</span><input dir="ltr" inputMode="decimal" maxLength={16} value={draft.funds[id].minimum} onChange={e=>edit(id,'minimum',e.target.value)}/></label>
+        </div>
+      </section>)}
+      {touched.length>0&&<label className="un-check"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>راجعت الأرقام وأعتمد نشرها</label>}
+      <section className="un-row"><h3>تيليجرام</h3><div className="un-grid">
+        <label className="un-field"><span>معرّف المحادثة</span><input dir="ltr" placeholder="@username" maxLength={160} value={draft.chat} onChange={e=>setDraft({...draft,chat:e.target.value})}/></label>
+        <label className="un-field"><span>رابط القناة</span><input dir="ltr" placeholder="https://t.me/channel" maxLength={160} value={draft.channel} onChange={e=>setDraft({...draft,channel:e.target.value})}/></label>
+      </div></section>
+      <div className="un-foot"><button type="submit" disabled={busy||!dirty||touched.length>0&&!confirmed}>حفظ الإعدادات</button></div>
+    </fieldset>:busy?<p role="status">جاري تحميل الإعدادات…</p>:<button type="button" onClick={()=>{setBusy(true);setReload(x=>x+1);}}>إعادة المحاولة</button>}
+    {notice&&<p role="status" className="un-notice">{notice}</p>}
   </form>;
 }

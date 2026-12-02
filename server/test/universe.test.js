@@ -20,7 +20,7 @@ test('HTTP contract: owner identity, admin allowlist, publication revision, post
  const adminAuth={verifyIdToken:async(t,check)=>{assert.equal(check,true);if(!['operator','visitor'].includes(t))throw Error();return {uid:t==='operator'?'allowed':'ordinary'}}};
  const app=express();app.use(express.json());app.use(makeRouter(()=>({db,ownerAuth}),()=>adminAuth));const server=createServer(app);await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const req=(p,t,method='GET',b)=>fetch('http://127.0.0.1:'+server.address().port+p,{method,headers:{...(t?{authorization:'Bearer '+t}:{}),'content-type':'application/json'},body:b?JSON.stringify(b):undefined});
- try{assert.equal((await req('/me')).status,401);assert.equal((await req('/admin/publication','alice')).status,401);assert.equal((await req('/admin/publication','visitor')).status,403);
+ try{assert.equal((await req('/me')).status,401);assert.equal((await req('/me/withdrawals')).status,401);assert.equal((await req('/admin/withdrawals','visitor')).status,403);assert.equal((await req('/admin/deposit-email','visitor','POST',{uid:'person-A',id:randomUUID()})).status,403);assert.equal((await req('/admin/publication','alice')).status,401);assert.equal((await req('/admin/publication','visitor')).status,403);
  const entry=make('deposit','245.79');let res=await req('/admin/entries','operator','POST',{...entry,amount:'245.79'});assert.equal(res.status,201);
  assert.equal((await(await req('/me','alice')).json()).balanceMinor,24579);assert.equal((await(await req('/me?uid=person-A','bob')).json()).balanceMinor,0);assert.equal((await(await req('/admin/account?email=alice@example.test','operator')).json()).uid,'person-A');
  const b={version:1,revision:0,metrics:[],opportunities:[]};res=await req('/admin/publication','operator','PUT',b);assert.equal((await res.json()).data.revision,1);assert.equal((await req('/admin/publication','operator','PUT',b)).status,409);
@@ -113,4 +113,52 @@ test('configured fallback grants publication only to the exact authenticated acc
   await new Promise(resolve=>server.close(resolve));
   if(prior===undefined)delete process.env[key];else process.env[key]=prior;
  }
+});
+
+test('deposit queues the verified investor email and retries keep one provider key and one ledger entry',async()=>{
+ const {deliverDeposit}=require('../src/universe/deposit-email');
+ const db=store(),deposit=entryInput({uid:'verified-person',kind:'deposit',amount:'750.25',fund:'gold',reference:'VERIFIED-REF',requestId:randomUUID()});
+ const result=await post(db,deposit,'actor','investor@example.test');
+ assert.equal((await post(db,deposit,'actor','different@example.test')).duplicate,true);
+ assert.equal(await deliverDeposit(db,deposit.uid,result.id,{env:{}}),'not_configured');
+ const requests=[],env={RESEND_API_KEY:'test-only',SGF_DEPOSIT_MAIL_FROM:'confirmed@example.test'};
+ const send=async(url,options)=>{
+  requests.push({url,body:JSON.parse(options.body),key:options.headers['Idempotency-Key']});
+  return requests.length===1?{ok:false}:{ok:true,json:async()=>({id:'fixture-delivery'})};
+ };
+ assert.equal(await deliverDeposit(db,deposit.uid,result.id,{env,send}),'queued');
+ assert.equal(await deliverDeposit(db,deposit.uid,result.id,{env,send}),'sent');
+ assert.equal(await deliverDeposit(db,deposit.uid,result.id,{env,send}),'sent');
+ assert.equal(requests.length,2);assert.equal(requests[0].key,requests[1].key);
+ assert.deepEqual(requests[1].body.to,['investor@example.test']);
+ assert.match(requests[1].body.text,/صندوق الذهب والمعادن الثمينة/);
+ assert.equal((await statement(db,deposit.uid)).balanceMinor,75025);
+ assert.equal(await deliverDeposit(db,'different',result.id,{env,send}),'missing');
+ const gain=await post(db,entryInput({uid:deposit.uid,kind:'gain',amount:'10',reference:'RESULT-REF',requestId:randomUUID()}),'actor','investor@example.test');
+ assert.equal(await deliverDeposit(db,deposit.uid,gain.id,{env,send}),'missing');
+});
+
+test('withdrawals reserve after request and reconcile once on recorded payout or rejection',async()=>{
+ const wd=require('../src/universe/withdrawals'),db=store(),uid='owner-test';
+ await post(db,make('deposit','500',{uid}),'admin');
+ const input={requestId:randomUUID(),amount:'200'};
+ const item=await wd.request(db,uid,input);
+ assert.equal((await wd.request(db,uid,input)).id,item.id);
+ await assert.rejects(wd.request(db,uid,{requestId:randomUUID(),amount:'301'}),{status:409});
+ await assert.rejects(wd.request(db,'other-owner',{requestId:randomUUID(),amount:'1'}),{status:409});
+ assert.equal((await statement(db,uid)).availableMinor,30000);
+ assert.equal((await statement(db,uid)).balanceMinor,50000);
+ await assert.rejects(wd.decide(db,item.id,'admin',{status:'paid',reference:'PAYMENT-CHECKED'}),{status:409});
+ assert.equal((await wd.decide(db,item.id,'admin',{status:'approved'})).status,'approved');
+ assert.equal((await statement(db,uid)).balanceMinor,50000);
+ await wd.decide(db,item.id,'admin',{status:'paid',reference:'PAYMENT-CHECKED'});
+ await wd.decide(db,item.id,'admin',{status:'paid',reference:'PAYMENT-CHECKED'});
+ assert.equal((await statement(db,uid)).balanceMinor,30000);
+ assert.equal((await statement(db,uid)).reservedMinor,0);
+ const later=await wd.request(db,uid,{requestId:randomUUID(),amount:'25'});
+ assert.equal((await statement(db,uid)).availableMinor,27500);
+ const rejected=await wd.decide(db,later.id,'admin',{status:'rejected',reason:'تعذر توثيق بيانات التحويل'});
+ assert.equal(rejected.reason,'تعذر توثيق بيانات التحويل');
+ const end=await statement(db,uid);assert.equal(end.availableMinor,30000);
+ assert.deepEqual(end.entries.map(x=>x.kind),['deposit','withdrawal']);
 });

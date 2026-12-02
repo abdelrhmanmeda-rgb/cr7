@@ -3,6 +3,7 @@ import { OpportunityBrowser } from "./opportunities/widgets";
 import { HomeMetrics } from "./home-metrics";
 import { SectorCatalog,SectorTerms } from "./sector-catalog";
 import { publishedFundSettings } from "./published-content";
+import {TelegramSubscription} from "./telegram-subscription";
 import { fieldOf,type FieldId } from "./four-sectors";
 
 export async function TrustNumbers(_props?:{cinematic?:boolean}){
@@ -18,6 +19,12 @@ export async function FundCatalog({search,heading,compact,compare}:{search?:bool
 export async function FundTerms({id}:{id:FieldId}){
   const {opportunities,content}=await getPublication();
   return <SectorTerms id={id} settings={publishedFundSettings(content,opportunities)}/>;
+}
+
+export async function FundSubscribe({id,name}:{id:FieldId;name:string}){
+  const {content,opportunities}=await getPublication();
+  const minimum=publishedFundSettings(content,opportunities)[id]?.minimum;
+  return minimum!==undefined&&minimum>0?<TelegramSubscription id={id} name={name} chat={content.contact.telegramChat} hidden={content.contact.hideChat}/>:null;
 }
 
 export async function OpportunityList({featured=false,sector}:{featured?:boolean;sector?:string}={}){

@@ -1,0 +1,17 @@
+.sgf-subscribe {padding-block-end:clamp(38px,7vw,78px)}
+.sgf-subscribe-grid {display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:clamp(.7rem,2vw,1.35rem);padding-block:1rem}
+.sgf-subscribe-card {background:#fff;border-radius:16px;border:1px solid #d2e2eb;padding:clamp(16px,4vw,42px)}
+.sgf-subscribe-card h1 {font-size:clamp(1.8rem,4.1vw,3rem);line-height:1.28;color:#143456;margin:.45rem 0}
+.sgf-subscribe-card p {line-height:1.7;margin:.45rem 0}
+.afaq-root .uv .sgf-subscribe-preview {margin-block:.85rem;padding:.55rem .8rem;color:#654a22;background:#fff7e9;border:1px solid #eddbb9;border-radius:8px}
+.sgf-subscribe-art {min-height:280px;background:#162d45;position:relative;overflow:hidden;border-radius:16px}
+.sgf-subscribe-art img {width:100%;height:100%;object-fit:cover}
+.sgf-subscribe-form {margin-top:1rem;display:grid;gap:.55rem}
+.sgf-minimum {display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;background:#eaf5f6;border:1px solid #c8dfe2;color:#173e61;border-radius:10px;padding:.7rem .85rem;margin-bottom:.4rem}
+.sgf-minimum strong,.sgf-subscribe-form label {font-weight:800}
+.sgf-subscribe-form input {min-height:48px;width:100%;background:#f7fbfe;color:#183b61;border:1px solid #adc7d9;border-radius:9px;padding:.6rem .7rem}
+.sgf-subscribe-form input[aria-invalid=true]{border-color:#a53248}
+.afaq-root .uv .sgf-form-error {color:#94263e;font-weight:750;margin:0}
+.sgf-subscribe-help {font-size:.92rem}
+.sgf-subscribe-form .u-btn {cursor:pointer;justify-self:start;min-width:7rem}
+@media(max-width:760px){.sgf-subscribe-grid{grid-template-columns:1fr}.sgf-subscribe-art{min-height:180px}}

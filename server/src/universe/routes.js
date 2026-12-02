@@ -7,6 +7,8 @@ const {getFirestore}=require('firebase-admin/firestore');
 
 const {Problem,fail,entryInput,post,statement,publication}=require('./book');
 const {seal,open}=require('./publication-seal');
+const {deliverDeposit}=require('./deposit-email');
+const withdrawals=require('./withdrawals');
 const initial={version:1,revision:0,metrics:[],opportunities:[]};
 let ctx;
 function config(){
@@ -87,7 +89,24 @@ router.put('/admin/publication',handler(async(req,res)=>{
 }));
 router.get('/me',handler(async(req,res)=>{const uid=await identity(req,false);res.json(await statement(configure().db,uid));}));
 router.get('/admin/account',handler(async(req,res)=>{await identity(req,true);const u=await target(req.query);res.json({uid:u.uid,email:u.email,...await statement(configure().db,u.uid)});}));
-router.post('/admin/entries',handler(async(req,res)=>{const actor=await identity(req,true),e=entryInput(req.body);await target({uid:e.uid});const result=await post(configure().db,e,actor);res.status(result.duplicate?200:201).json({success:true,...result});}));
+router.post('/admin/entries',handler(async(req,res)=>{
+ const actor=await identity(req,true),e=entryInput(req.body),u=await target({uid:e.uid}),db=configure().db;
+ const result=await post(db,e,actor,u.email);
+ const emailStatus=e.kind==='deposit'?await deliverDeposit(db,e.uid,result.id).catch(()=>'queued'):undefined;
+ res.status(result.duplicate?200:201).json({success:true,...result,...(emailStatus?{emailStatus}:{})});
+}));
+router.post('/admin/deposit-email',handler(async(req,res)=>{
+ await identity(req,true);
+ const u=await target({uid:req.body?.uid}),id=req.body?.id;
+ if(typeof id!=='string'||!/^[a-f\d-]{36}$/i.test(id))fail(400,'مرجع الإيداع غير صالح.');
+ const emailStatus=await deliverDeposit(configure().db,u.uid,id);
+ res.json({success:true,emailStatus});
+}));
+router.get('/me/withdrawals',handler(async(req,res)=>{const uid=await identity(req,false);res.json({requests:await withdrawals.list(configure().db,uid)});}));
+router.post('/me/withdrawals',handler(async(req,res)=>{const uid=await identity(req,false);res.status(201).json({request:await withdrawals.request(configure().db,uid,req.body)});}));
+router.get('/admin/withdrawals',handler(async(req,res)=>{await identity(req,true);res.json({requests:await withdrawals.list(configure().db)});}));
+router.put('/admin/withdrawals/:id',handler(async(req,res)=>{const actor=await identity(req,true);res.json({request:await withdrawals.decide(configure().db,req.params.id,actor,req.body)});}));
+
 return router;
 }
 module.exports=makeRouter();

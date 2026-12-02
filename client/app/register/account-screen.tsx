@@ -3,6 +3,7 @@
 import type { FormEvent } from "react";
 import { GlassLogo } from "../glass-logo";
 import AccountLedger, {type LedgerState} from "./account-ledger";
+import WithdrawalForm from "./withdrawal-form";
 import "./account-universe.css";
 
 export type AccountView = "create" | "login" | "reset";
@@ -15,7 +16,7 @@ export const accountTitles: Record<AccountView, string> = {
 type Props = {
   brand: string; operator: string; telegram: string | null; view: AccountView;
   phase: AccountPhase; profile: AccountProfile | null; notice: AccountNotice | null; busy: boolean;
-  ledger: LedgerState; refreshLedger: () => void;
+  ledger: LedgerState; refreshLedger: () => void; withdrawalRequest:(body?:unknown)=>Promise<unknown>;
   changeView: (v: AccountView) => void; submit: (e: FormEvent<HTMLFormElement>) => void;
   signOut: () => void; checkEmail: () => void; resend: () => void;
 };
@@ -63,16 +64,17 @@ function ContactCard({ telegram }: Pick<Props, "telegram">) {
 }
 function VerifiedDashboard({ p, user }: { p: Props; user: AccountProfile }) {
   const links = [
-    ["overview","نظرة عامة","layers"],["portfolio","المحفظة والأداء","chart"],["activity","سجل العمليات","log"],["profile","بيانات الحساب","account"],
+    ["overview","نظرة عامة","layers"],["portfolio","المحفظة والأداء","chart"],["activity","سجل العمليات","log"],["withdrawals","السحب","log"],["profile","بيانات الحساب","account"],
   ] as const;
   return <div className="sa-shell sa-dashboard">
     <aside className="sa-rail sa-panel"><span className="sa-caption">مساحـة الحساب</span>
-      <nav aria-label="أقسام لوحة المستثمر">{links.map(([id,name,icon])=><a key={id} href={"#sa-"+(id==="activity"&&p.ledger.status!=="ready"?"portfolio":id)}><Icon name={icon} />{name}</a>)}</nav>
+      <nav aria-label="أقسام لوحة المستثمر">{links.map(([id,name,icon])=><a key={id} href={"#sa-"+((id==="activity"||id==="withdrawals")&&p.ledger.status!=="ready"?"portfolio":id)}><Icon name={icon} />{name}</a>)}</nav>
       <button className="sa-outline" type="button" disabled={p.busy} onClick={p.signOut}>سجّل خروجك</button>
     </aside>
     <div className="sa-content">
       <div id="sa-overview"><span className="sa-caption">حساب المستثمر</span><h1>لوحة المستثمر</h1><p>{user.name ? <>يا هلا، <bdi>{user.name}</bdi>.</> : "يا هلا في حسابك."} هنا تلقى بيانات حسابك وحالة محفظتك.</p></div>
       <AccountLedger state={p.ledger} refresh={p.refreshLedger} />
+      {p.ledger.status==="ready"&&p.ledger.data.availableMinor!==undefined&&<WithdrawalForm key={user.uid} available={p.ledger.data.availableMinor} request={p.withdrawalRequest} refresh={p.refreshLedger}/>}
       <section id="sa-profile" className="sa-panel"><span className="sa-caption"><Icon name="mail" />بيانات الحساب</span><h2>{user.name || "حسابك في المنصة"}</h2><p><bdi>{user.email}</bdi> · تأكّد بريدك الإلكتروني بنجاح.</p>
         <a className="sa-outline" href="/#knowledge"><Icon name="book" /> روح لمركز المعرفة</a><Policy operator={p.operator} telegram={p.telegram} />
       </section><Message notice={p.notice} />

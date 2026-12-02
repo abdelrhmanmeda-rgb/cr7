@@ -2,7 +2,7 @@
 
 import { AccountScreen, type AccountView as View, type AccountPhase as Phase, type AccountProfile as Profile, type AccountNotice as Notice } from "./account-screen";
 import {parseLedger,type LedgerState} from "./account-ledger";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback,useEffect, useRef, useState, type FormEvent } from "react";
 import { authForSite,enabled,officialOrigin } from "../investor-auth";
 import {
   createUserWithEmailAndPassword,
@@ -117,6 +117,19 @@ export default function AccountPage() {
     return () => {mounted=false;controller.abort();window.clearTimeout(timer);};
   },[owner,version]);
 
+  const withdrawalRequest=useCallback(async (body?:unknown)=>{
+    const user=authForSite().currentUser;
+    if(!owner||!user?.emailVerified||user.uid!==owner)throw Error("سجّل دخولك من جديد.");
+    const token=await user.getIdToken();
+    if(authForSite().currentUser?.uid!==owner)throw Error("تغيّر الحساب. جرّب من جديد.");
+    const base=(process.env.NEXT_PUBLIC_SGF_LEDGER_API||"https://cr7-kappa.vercel.app").replace(/\/+$/,"");
+    const r=await fetch(base+"/api/universe/me/withdrawals",{method:body?"POST":"GET",headers:{Authorization:"Bearer "+token,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(12000),redirect:"error",cache:"no-store"});
+    const data=await r.json().catch(()=>null);
+    if(authForSite().currentUser?.uid!==owner)throw Error("تغيّر الحساب. جرّب من جديد.");
+    if(!r.ok||!data)throw Error(r.status>=400&&r.status<500&&typeof data?.message==="string"?data.message:"تعذّر الاتصال بخدمة السحب. جرّب مرة ثانية.");
+    return data as unknown;
+  },[owner]);
+
   async function run(operation: () => Promise<void>) {
     if (inProgress.current || phase !== "available") return;
     inProgress.current = true;
@@ -199,7 +212,7 @@ export default function AccountPage() {
     });
   }
 
-  return <AccountScreen ledger={owner && book?.owner===owner && book.version===version ? book.state : {status:"loading"}} refreshLedger={()=>refreshVersion(v=>v+1)} brand={brand} operator={operator}
+  return <AccountScreen ledger={owner && book?.owner===owner && book.state ? book.state : {status:"loading"}} refreshLedger={()=>refreshVersion(v=>v+1)} withdrawalRequest={withdrawalRequest} brand={brand} operator={operator}
     telegram={hasPrivacyContact ? `https://t.me/${telegramHandle}` : null}
     phase={phase} profile={profile} notice={notice} busy={busy} view={view}
     changeView={(mode) => { setView(mode); setNotice(null); }}

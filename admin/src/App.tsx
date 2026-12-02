@@ -132,7 +132,7 @@ export default function App() {
         </div>
 
         <nav className="flex-1 px-6 space-y-4">
-          <button aria-pressed={activeTab==='universe'} onClick={()=>{setActiveTab('universe');setIsSidebarOpen(false);}} className="w-full flex items-center gap-4 p-4 font-black"><Icons.Star/> إدارة الواجهة</button>
+          <button aria-pressed={activeTab==='universe'} onClick={()=>{setActiveTab('universe');setIsSidebarOpen(false);}} className="w-full flex items-center gap-4 p-4 font-black"><Icons.Star/> إعدادات الصناديق</button>
           <button aria-pressed={activeTab==='ledger'} onClick={()=>{setActiveTab('ledger');setIsSidebarOpen(false);}} className="w-full flex items-center gap-4 p-4 font-black"><Icons.Activity/> سجل المستثمرين</button>
         </nav>
 
@@ -162,7 +162,7 @@ export default function App() {
             </div>
 
             <div className="w-full">
-              {activeTab === 'ledger' ? <UniverseLedger getToken={async()=>{if(!auth.currentUser)throw Error('سجّل دخولك من جديد.');return auth.currentUser.getIdToken();}}/> : <UniverseEditor uid={user.uid} getToken={async()=>user.getIdToken()}/>}
+              {activeTab === 'ledger' ? <UniverseLedger getToken={async()=>{if(!auth.currentUser)throw Error('سجّل دخولك من جديد.');return auth.currentUser.getIdToken();}}/> : <UniverseEditor getToken={async()=>user.getIdToken()}/>}
             </div>
           </div>
         </main>

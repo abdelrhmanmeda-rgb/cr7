@@ -1,7 +1,7 @@
 "use client";
 import {useState} from "react";
-export type Entry = {id:string;kind:"deposit"|"withdrawal"|"gain"|"loss";amountMinor:number;at:string;balanceMinor:number};
-export type Ledger = {currency:"USD";balanceMinor:number;capitalMinor:number;resultMinor:number;historyTruncated?:boolean;entries:Entry[]};
+export type Entry = {id:string;kind:"deposit"|"withdrawal"|"gain"|"loss";amountMinor:number;at:string;balanceMinor:number;fund?:string};
+export type Ledger = {currency:"USD";balanceMinor:number;capitalMinor:number;resultMinor:number;availableMinor?:number;reservedMinor?:number;historyTruncated?:boolean;entries:Entry[]};
 export type LedgerState={status:"loading"|"failed"}|{status:"ready";data:Ledger};
 const labels={deposit:"إيداع معتمد",withdrawal:"سحب مسجّل",gain:"نتيجة ربح",loss:"نتيجة خسارة"};
 const currency=new Intl.NumberFormat("ar",{style:"currency",currency:"USD",currencyDisplay:"code",minimumFractionDigits:2});
@@ -12,6 +12,7 @@ export function parseLedger(value:unknown):Ledger{
   const x=value as Partial<Ledger>;
   if(x.currency!=="USD"||![x.balanceMinor,x.capitalMinor,x.resultMinor].every(Number.isSafeInteger)||!Array.isArray(x.entries))throw Error();
   if(!x.entries.every(e=>e&&typeof e.id==="string"&&Object.hasOwn(labels,e.kind)&&Number.isSafeInteger(e.amountMinor)&&e.amountMinor>0&&Number.isSafeInteger(e.balanceMinor)&&typeof e.at==="string"&&Number.isFinite(Date.parse(e.at))))throw Error();
+  if(x.availableMinor!==undefined&&(!Number.isSafeInteger(x.availableMinor)||x.availableMinor<0||x.availableMinor>Number(x.balanceMinor)))throw Error();
   return {...x,entries:[...x.entries].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at))} as Ledger;
 }
 const windows=[["all","الكل"],["30","٣٠ يوم"],["90","٩٠ يوم"]] as const;
@@ -25,7 +26,7 @@ function Chart({data}:{data:Ledger}){
   const X=(e:Entry,i:number)=>8+(W-16)*(max===min?(rows.length>1?i/(rows.length-1):.5):(Date.parse(e.at)-min)/(max-min));
   const Y=(v:number)=>high===low?H/2:H-12-(H-24)*(v-low)/(high-low);
   const points=rows.map((e,i)=>[X(e,i),Y(e.balanceMinor)]),path=points.map(([x,y],i)=>i===0?`M ${x} ${y}`:`H ${x} V ${y}`).join(" ");
-  return <article id="sa-portfolio" className="sa-panel sa-history-chart"><span className="sa-caption">أداء الحساب</span><h2>تطوّر الرصيد</h2>
+  return <article id="sa-portfolio" className="sa-panel sa-history-chart"><span className="sa-caption">أداء الحساب</span><h2>حركة الرصيد</h2>
     <p>تغيّر الرصيد بعد كل قيد معتمد، ويشمل الإيداعات والسحوبات. الرسم ما يمثّل نسبة عائد.</p>
     <div className="sa-actions" aria-label="فترة الرسم">{windows.map(([n,label])=><button type="button" className="sa-outline" key={n} aria-pressed={days===n} onClick={()=>{selectDays(n);setCursor(null)}}>{label}</button>)}</div>
     {active?<><div className="sa-chart-drawing" dir="ltr"><svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`تطوّر الرصيد في ${rows.length} قيد`} preserveAspectRatio="none">
@@ -58,6 +59,6 @@ function Activity({data}:{data:Ledger}){
 export default function AccountLedger({state,refresh}:{state:LedgerState;refresh:()=>void}){
   if(state.status!=="ready")return <section className="sa-panel" id="sa-portfolio" aria-live="polite"><span className="sa-caption">بيانات المحفظة</span><h2>{state.status==="loading"?"نحمّل سجل حسابك":"تعذّر تحميل سجل الحساب"}</h2><p>{state.status==="loading"?"نجلب القيود المعتمدة من السجل.":"ما عرضنا أي مبلغ. جرّب تحدّث السجل بعد شوي."}</p>{state.status==="failed"&&<button type="button" className="sa-outline" onClick={refresh}>إعادة المحاولة</button>}</section>;
   const d=state.data;
-  return <><div className="sa-metrics">{[["الرصيد المعتمد",d.balanceMinor],["صافي رأس المال",d.capitalMinor],["صافي النتائج المسجّلة",d.resultMinor]].map(([name,amount])=><article className="sa-panel" key={name}><span>{name}</span><strong><bdi>{money(Number(amount))}</bdi></strong></article>)}</div>
+  return <><div className="sa-metrics">{[["الرصيد المعتمد",d.balanceMinor],["صافي رأس المال",d.capitalMinor],["صافي النتائج المسجّلة",d.resultMinor],...(d.availableMinor===undefined?[]:[["المتاح للسحب",d.availableMinor],["المحجوز للسحب",d.reservedMinor??0]])].map(([name,amount])=><article className="sa-panel" key={name}><span>{name}</span><strong><bdi>{money(Number(amount))}</bdi></strong></article>)}</div>
     <div className="sa-breakdown sa-ledger-breakdown"><Chart data={d}/><Composition data={d}/></div><Activity data={d}/><button className="sa-outline" onClick={refresh} type="button">تحديث سجل الحساب</button></>;
 }

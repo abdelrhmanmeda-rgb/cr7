@@ -1,6 +1,6 @@
 import {UHeader,UFooter} from "../../universe-shell";
 import {AmbientHero} from "../../ambient-hero";
-import { FundTerms } from "../../universe-public";
+import { FundTerms,FundSubscribe } from "../../universe-public";
 import { FundDocuments } from "../../disclosure-views";
 import { CapitalFundProfile } from "../../capital-fund-profile";
 import { fieldOf } from "../../four-sectors";
@@ -88,7 +88,7 @@ export default async function GuidePage({ params }: Props) {
           <AmbientHero asset={entry.art}>
             <span className="u-kicker">{entry.sectionTitle} · {entry.label}</span>
             <h1 id="guide-title">{entry.title}</h1><p>{entry.intro}</p>
-            <a className="u-btn gold" href="#guide-part-1">اقرأ التفاصيل</a>
+            <div className="u-actions">{field&&<FundSubscribe id={field.id} name={entry.title}/>}<a className="u-btn" href="#guide-part-1">اقرأ التفاصيل</a></div>
           </AmbientHero>
           {field && <FundTerms id={field.id}/>}
           {entry.facts.length > 0 && (

@@ -383,3 +383,6 @@
 .cc-capital-metrics dl .cc-metric-pending {font-size:1rem;font-weight:650;color:#405672}
 .cc-capital-metrics dl>div {min-width:0}
 .cc-capital-metrics dl dd {overflow-wrap:anywhere}
+.afaq-root .uv .sc-card .sgf-telegram-subscribe {width:100%;margin-block-start:.8rem}
+.afaq-root .uv .sc-card .sgf-telegram-subscribe + .cc-fund-link {margin-block-start:.35rem}
+.cc-comparison .sgf-telegram-subscribe {white-space:nowrap}

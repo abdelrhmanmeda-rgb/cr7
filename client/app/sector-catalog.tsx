@@ -5,6 +5,7 @@ import { CxIcon } from "./cinematic-icons";
 import { LuxuryPhoto } from "./luxury-photo";
 import { fields,fieldOf,findFields, type Field,type FieldId,type FieldSettings } from "./four-sectors";
 
+import {TelegramSubscription} from "./telegram-subscription";
 import type { PublishedContent } from "./published-content";
 
 const format=new Intl.NumberFormat("ar-EG",{ maximumFractionDigits:2 });
@@ -14,26 +15,27 @@ function Terms({value}:{value?:FieldSettings[FieldId]}){
     <div><CxIcon name="coins"/><dt>الحد الأدنى</dt><dd>{value?.minimum!==undefined?<><bdi>{format.format(value.minimum)}</bdi> دولار</>:<span className="sc-not-published">غير منشور</span>}</dd></div>
   </dl>;
 }
-function Card({field,settings}:{field:Field;settings:FieldSettings}){
+function Card({field,settings,contact}:{field:Field;settings:FieldSettings;contact?:PublishedContent["contact"]}){
   const value=settings[field.id];
   return <article className={`sc-card sc-${field.id}`}>
     <div className="sc-card-photo"><LuxuryPhoto asset={field.photo||field.id}/><span className="sc-category"><CxIcon name={field.icon}/>{field.category}</span></div>
     <div className="sc-card-body">
     <h3>{field.name}</h3><p className="sc-intro">{field.intro}</p><Terms value={value}/>
+    {value?.minimum!==undefined&&value.minimum>0&&<TelegramSubscription id={field.id} name={field.name} chat={contact?.telegramChat} hidden={contact?.hideChat}/>}
     <a className="cc-fund-link" href={`/guide/${field.id}`} aria-label={`عرض التفاصيل — ${field.name}`}>عرض التفاصيل</a>
     </div>
   </article>;
 }
-function CompareTable({items,settings}:{items:Field[];settings:FieldSettings}) {
+function CompareTable({items,settings,contact}:{items:Field[];settings:FieldSettings;contact?:PublishedContent["contact"]}) {
   return <div className="cc-comparison" tabIndex={0} role="region" aria-label="جدول مقارنة الصناديق">
     <table><caption>مقارنة بيانات الصناديق</caption>
-      <thead><tr><th scope="col">الصندوق</th><th scope="col">المجال</th><th scope="col">العائد الأسبوعي المستهدف</th><th scope="col">الحد الأدنى</th><th scope="col">حالة البيانات</th></tr></thead>
+      <thead><tr><th scope="col">الصندوق</th><th scope="col">المجال</th><th scope="col">العائد الأسبوعي المستهدف</th><th scope="col">الحد الأدنى</th><th scope="col">حالة البيانات</th><th scope="col">الاشتراك</th></tr></thead>
       <tbody>{items.map(item=>{
         const value=settings[item.id];
         return <tr key={item.id}><th scope="row"><a href={`/guide/${item.id}/`}>{item.name}</a></th><td>{item.category}</td>
           <td>{value?.rate===undefined?"غير منشور":<bdi dir="ltr">{format.format(value.rate)}٪</bdi>}</td>
           <td>{value?.minimum===undefined?"غير منشور":<><bdi>{format.format(value.minimum)}</bdi> دولار</>}</td>
-          <td>{value?.asOf?<><time dateTime={value.asOf}>{value.asOf}</time><small>{value.source}</small></>:"غير منشور"}</td></tr>;
+          <td>{value?.asOf?<><time dateTime={value.asOf}>{value.asOf}</time><small>{value.source}</small></>:"غير منشور"}</td><td>{value?.minimum!==undefined&&value.minimum>0?<TelegramSubscription id={item.id} name={item.name} chat={contact?.telegramChat} hidden={contact?.hideChat}/>:null}</td></tr>;
       })}</tbody>
     </table>
   </div>;
@@ -67,7 +69,7 @@ export function SectorCatalog({search=false, heading="صناديق مختارة 
       <p className="sc-count" role="status">عدد الصناديق المطابقة: {format.format(items.length)}</p>
     </div>}
     {items.some(item=>settings[item.id]?.rate!==undefined)&&<p className="sc-note">العائد المستهدف مو مضمون وما يمثّل أداءً محققًا.</p>}
-    {items.length?(compare&&table?<CompareTable items={items} settings={settings}/>:<div className="sc-grid">{items.map(item=><Card key={item.id} field={item} settings={settings}/>)}</div>):<p className="sc-empty">{customized.length===0?"ما فيه صناديق معروضة في المستكشف حاليًا.":"ما لقينا صندوق يطابق هالبحث. جرّب اسم مختلف."}</p>}
+    {items.length?(compare&&table?<CompareTable items={items} settings={settings} contact={content?.contact}/>:<div className="sc-grid">{items.map(item=><Card key={item.id} field={item} settings={settings} contact={content?.contact}/>)}</div>):<p className="sc-empty">{customized.length===0?"ما فيه صناديق معروضة في المستكشف حاليًا.":"ما لقينا صندوق يطابق هالبحث. جرّب اسم مختلف."}</p>}
   </section>;
 }
 export function SectorTerms({id,settings}:{id:FieldId;settings:FieldSettings}){
